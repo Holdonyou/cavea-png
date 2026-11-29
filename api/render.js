@@ -47,9 +47,12 @@ export default async function handler(req, res) {
     const fontBuffers = await getFonts();
 
     const resvg = new Resvg(svg, {
-      fitTo: { mode: 'zoom', value: 2 },
+      fitTo: { mode: 'zoom', value: 3 }, // 2 → 3 (가로 1170px, 3x 레티나 칼화질! 더 크길 원하면 4도 가능)
+      shapeRendering: 2,                 // 도형/선 정밀 렌더링
+      textRendering: 2,                  // 글자 정밀 렌더링
+      imageRendering: 0,                 // R2 아바타/피드 사진 최고화질
       font: {
-        fontBuffers,
+        fontFiles,
         loadSystemFonts: false,
         defaultFontFamily: 'Pretendard',
         sansSerifFamily: 'Pretendard',
