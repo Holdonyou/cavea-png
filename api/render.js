@@ -1,22 +1,38 @@
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 
 const WORKER_BASE = 'https://svg0304.roedeer-2011.workers.dev';
+const VALID = new Set(['live', 'msg', 'home', 'pick', 'prep', 'ledger', 'feed', 'app']);
 
-const FONT_URLS = [
-  'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Regular.otf',
-  'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Medium.otf',
-  'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Bold.otf',
-  'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-ExtraBold.otf',
+const FONTS = [
+  ['Pretendard-Regular.otf', 'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Regular.otf'],
+  ['Pretendard-Medium.otf', 'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Medium.otf'],
+  ['Pretendard-SemiBold.otf', 'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-SemiBold.otf'],
+  ['Pretendard-Bold.otf', 'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-Bold.otf'],
+  ['Pretendard-ExtraBold.otf', 'https://cdn.jsdelivr.net/gh/fonts-archive/Pretendard/Pretendard-ExtraBold.otf'],
 ];
 
-let cachedFonts = null;
-async function getFonts() {
-  if (cachedFonts) return cachedFonts;
-  cachedFonts = await Promise.all(
-    FONT_URLS.map(async (u) => Buffer.from(await (await fetch(u)).arrayBuffer()))
-  );
-  return cachedFonts;
+let fontFilesPromise = null;
+function getFontFiles() {
+  if (!fontFilesPromise) {
+    fontFilesPromise = Promise.all(
+      FONTS.map(async ([file, url]) => {
+        const path = `/tmp/${file}`;
+        if (!existsSync(path)) {
+          const r = await fetch(url);
+          if (!r.ok) throw new Error(`Font fetch failed: ${file} (${r.status})`);
+          await writeFile(path, Buffer.from(await r.arrayBuffer()));
+        }
+        return path;
+      })
+    ).catch((e) => {
+      fontFilesPromise = null;
+      throw e;
+    });
+  }
+  return fontFilesPromise;
 }
 
 async function convertWebpDataUris(svg) {
@@ -36,7 +52,17 @@ async function convertWebpDataUris(svg) {
 export default async function handler(req, res) {
   try {
     const url = new URL(req.url, 'https://localhost');
-    const route = url.searchParams.get('__route') || 'live';
+    const rawPath = url.searchParams.get('__path') || url.searchParams.get('__route') || '';
+    const route = rawPath.replace(/\.png$/i, '').replace(/^\/+/, '');
+
+    if (!route) {
+      return res.status(200).send('CAVEA PNG Server OK! Use /live.png?...');
+    }
+    if (!VALID.has(route)) {
+      return res.status(404).send('Unknown route: ' + route);
+    }
+
+    url.searchParams.delete('__path');
     url.searchParams.delete('__route');
     if (!url.searchParams.has('anim')) url.searchParams.set('anim', '0');
 
@@ -44,13 +70,10 @@ export default async function handler(req, res) {
     let svg = await upstream.text();
 
     svg = await convertWebpDataUris(svg);
-    const fontBuffers = await getFonts();
+    const fontFiles = await getFontFiles();
 
     const resvg = new Resvg(svg, {
-      fitTo: { mode: 'zoom', value: 3 }, // 2 → 3 (가로 1170px, 3x 레티나 칼화질! 더 크길 원하면 4도 가능)
-      shapeRendering: 2,                 // 도형/선 정밀 렌더링
-      textRendering: 2,                  // 글자 정밀 렌더링
-      imageRendering: 0,                 // R2 아바타/피드 사진 최고화질
+      fitTo: { mode: 'zoom', value: 2 },
       font: {
         fontFiles,
         loadSystemFonts: false,
