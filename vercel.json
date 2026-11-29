@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/:route(live|msg|home|pick|prep|ledger|feed|app)\\.png", "destination": "/api/render?__route=:route" },
+    { "source": "/:route(live|msg|home|pick|prep|ledger|feed|app)", "destination": "/api/render?__route=:route" }
+  ]
+}
